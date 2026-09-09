@@ -48,5 +48,8 @@
       "Bash(curl https://api.spring.io/*)",
       "Bash(date:*)"
     ]
+  },
+  "enabledPlugins": {
+    "jdtls-lsp@claude-plugins-official": true
   }
 }
