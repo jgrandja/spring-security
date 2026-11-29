@@ -42,7 +42,16 @@
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(./gradlew:*)",
-      "Bash(curl https://api.spring.io/*)"
+      "Bash(curl https://api.spring.io/*)",
+      "Bash(python3 .agents/skills/pr-review-batch/select_batch.py:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh issue view:*)",
+      "Bash(git worktree:*)",
+      "Bash(git fetch:*)",
+      "Bash(git update-ref:*)",
+      "Bash(date:*)"
     ]
   },
   "enabledPlugins": {
