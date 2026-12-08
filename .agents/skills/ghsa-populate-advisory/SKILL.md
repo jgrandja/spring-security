@@ -3,12 +3,14 @@ name: ghsa-populate-advisory
 description: >-
   Update a defined subset of a GitHub Security Advisory (title, CVE ID,
   affected products - ecosystem, package, affected/patched versions - CVSS
-  vector string, and CWEs) from the CVE report /ghsa-remediate generated.
+  vector string, and CWEs) from the CVE report /ghsa-validate generated.
+  Also requires the /ghsa-remediate remediation report.
   Resolves affected/patched versions per supported branch from api.spring.io,
   shows the exact request body, and submits only after the user confirms. Use
   when asked to "populate/update the advisory", "fill in the GHSA", or given a
   security-advisory-issues URL whose ghsa-<issue-no> branch already has a
-  CVE report from /ghsa-remediate.
+  CVE report from /ghsa-validate and a remediation report from
+  /ghsa-remediate.
 argument-hint: "<security-advisory-issue-url> [--source-dir <path>]"
 allowed-tools:
   - Read
@@ -59,9 +61,13 @@ State these before doing anything else:
 1. `gh` must be authenticated with access to
    `spring-projects/security-advisory-issues` and
    `spring-projects/security-advisories`.
-2. **`/ghsa-remediate` MUST have been run.** Required: branch
-   `ghsa-<issue-no>` containing `reports/CVE-REPORT-<ghsa-id>.md`. Otherwise
-   stop: `ERROR: no CVE report found — run /ghsa-remediate <issue-url> first.`
+2. **`/ghsa-validate` and `/ghsa-remediate` MUST have been run.** Required:
+   branch `ghsa-<issue-no>` containing `reports/CVE-REPORT-<ghsa-id>.md`
+   (written by `/ghsa-validate` for a `VALID_CVE` verdict) and
+   `reports/GHSA-REMEDIATION-<ghsa-id>.md` (written by `/ghsa-remediate`).
+   Otherwise stop with the matching error:
+   `ERROR: no CVE report found — run /ghsa-validate <issue-url> first.` or
+   `ERROR: no remediation report found — run /ghsa-remediate <issue-url> first.`
 3. **Only these advisory fields are ever sent:** `summary` (title), `cve_id`,
    `vulnerabilities`, `cvss_vector_string`, `cwe_ids`. Never send
    `description`, `severity`, `state`, `credits`, collaborators, or anything
@@ -78,15 +84,16 @@ State these before doing anything else:
 
 ---
 
-## Step 1 — Resolve issue, advisory, project, and require prior remediation
+## Step 1 — Resolve issue, advisory, project, and require prior validation and remediation
 
 1. `gh issue view <n> --repo spring-projects/security-advisory-issues --json title,body,url,number`;
    extract `<ghsa-id>` from the body, as in `/ghsa-validate` Step 1.
 2. Require the evidence, without checking anything out:
    - `git -C <source-dir> show-ref --verify --quiet refs/heads/ghsa-<issue-no>`
    - `git -C <source-dir> cat-file -e ghsa-<issue-no>:reports/CVE-REPORT-<ghsa-id>.md`
+   - `git -C <source-dir> cat-file -e ghsa-<issue-no>:reports/GHSA-REMEDIATION-<ghsa-id>.md`
 
-   If either fails, stop with the Prerequisite 2 error.
+   If any fails, stop with the matching Prerequisite 2 error.
 3. `gh api repos/spring-projects/security-advisories/security-advisories/<ghsa-id>`
    — keep the current values of the five target fields for the Step 6
    before/after comparison.

@@ -4,10 +4,8 @@ description: >-
   Remediate a Spring Advisory issue already confirmed VALID_CVE by
   /ghsa-validate: write the source fix, prove it with a dedicated mitigation
   test, independently re-verify (original PoC now blocked, mitigation test
-  passes, no regressions), and draft external-facing CVE report content
-  (title, high-level description, CVSS 3.1 base vector + rationale). Commits
-  the fix, test, and reports to the same long-lived `ghsa-<issue-no>` branch
-  /ghsa-validate created. Use when asked to "fix this advisory", "remediate
+  passes, no regressions). Commits the fix, test, and remediation report to
+  the same long-lived `ghsa-<issue-no>` branch /ghsa-validate created. Use when asked to "fix this advisory", "remediate
   this GHSA", or given a security-advisory-issues URL that already has a
   VALID_CVE verdict on its ghsa-<issue-no> branch.
 argument-hint: "<security-advisory-issue-url> [--source-dir <path>]"
@@ -69,8 +67,8 @@ State these before doing anything else:
    report rather than re-deriving the verdict — see Step 1. If the branch or
    the `VALID_CVE` outcome isn't there, stop and tell the user to run
    `/ghsa-validate <issue-url>` first.
-4. **The fix, mitigation test, and both reports are committed to the same
-   `ghsa-<issue-no>` branch** `/ghsa-validate` created — never a new branch,
+4. **The fix, mitigation test, and remediation report are committed to the
+   same `ghsa-<issue-no>` branch** `/ghsa-validate` created — never a new branch,
    never rebased/force-pushed. Re-running remediation on the same advisory
    after a prior attempt is expected (e.g. after fixing a verification
    failure), not an error.
@@ -78,8 +76,7 @@ State these before doing anything else:
    validation PoC.
 6. This skill never pushes `ghsa-<issue-no>` to a remote, and never posts
    anything to GitHub. Both are visible/hard-to-reverse actions left to the
-   user — including publishing the actual CVE report, which this skill only
-   drafts.
+   user.
 7. If any git step fails unexpectedly, stop and surface the exact `git
    status`/`git diff` output rather than attempting further recovery — never
    force through a git conflict.
@@ -92,7 +89,7 @@ State these before doing anything else:
    partial commits, no "fix without proof" — if the original PoC still
    passes against the patched code, or the mitigation test fails, or the
    module suite regresses, the skill stops and reports the failure instead
-   of proceeding to Step 4/5.
+   of proceeding to Step 4.
 
 ---
 
@@ -106,7 +103,7 @@ State these before doing anything else:
 2. Record the checkout's current ref before doing anything else — a branch
    name (`git -C <source-dir> rev-parse --abbrev-ref HEAD`) or, if detached,
    the commit sha (`git -C <source-dir> rev-parse HEAD`). This is
-   `$ORIGINAL_REF`; Step 5 returns the checkout here at the end.
+   `$ORIGINAL_REF`; Step 4 returns the checkout here at the end.
 3. `git -C <source-dir> show-ref --verify --quiet refs/heads/ghsa-<issue-no>`
    — if this fails (branch doesn't exist), **stop**:
    `ERROR: no ghsa-<issue-no> branch found — run /ghsa-validate <issue-url> first.`
@@ -120,17 +117,9 @@ State these before doing anything else:
    `Last recorded outcome for <ghsa-id> is NOT_A_CVE (not-reproducible) — nothing to remediate.`
 5. From that report, extract and hold for later steps: entry point, trust
    boundary, mechanism, impact, every precondition, and the **PoC test file
-   path** (Step 4's "PoC" section in the `/ghsa-validate` report shape).
+   path** (the "PoC" section in the `/ghsa-validate` report shape).
    These are consumed directly — Step 2 does not re-derive them from
    scratch.
-6. Re-fetch the advisory for CWE and any CVSS the advisory author already
-   proposed:
-   `gh api repos/spring-projects/security-advisories/security-advisories/<ghsa-id>`
-   — same call `/ghsa-validate` Step 1 item 2 makes; reused here as
-   reference input for Step 4, discarding `state`/withdrawal metadata per
-   the same no-verdict-peeking discipline `/ghsa-validate` follows for
-   disposition fields (this skill only needs CWE/CVSS/version data, not the
-   advisory's publication status).
 
 ---
 
@@ -192,70 +181,13 @@ module name, and these instructions:
    not the sub-agent.
 
 Back in the parent flow: if any of the three checks failed, **stop** —
-surface the sub-agent's exact findings, do not proceed to Step 4/5, and do
+surface the sub-agent's exact findings, do not proceed to Step 4, and do
 not commit anything. Revise the fix (back to Step 2) or report the error to
 the user, per the Prerequisites' "never commit a fix without proof" rule.
 
 ---
 
-## Step 4 — Draft CVE report content
-
-Written to `reports/CVE-REPORT-<ghsa-id>.md` — a persisted draft/audit
-record, not the authoritative advisory (the user publishes the real one
-elsewhere).
-
-1. **Proposed title**: component + weakness class, terse, matching the style
-   of published Spring Security advisories, e.g. "Spring Security's `X`
-   Allows Attackers To Bypass `Y` Via `Z`".
-2. **Proposed description**: 2-4 sentences, high level. States the affected
-   component, the weakness class (CWE, from Step 1 item 6), and the impact
-   category (e.g. authentication bypass, information disclosure, privilege
-   escalation). Draft strictly from the Step 1 entry point/mechanism/impact
-   facts **at the category level** — never from the PoC's literal
-   assertions or inputs. Explicitly exclude: exact trigger steps, request or
-   configuration specifics, or anything that would let a reader reproduce
-   the attack from the description alone. This exclusion is a hazard to
-   actively guard against while drafting, not a wording preference.
-3. **Applicable CWE(s)**: list every CWE that applies, not just the primary
-   one from Step 1 item 6 — root-cause weaknesses and resulting-impact
-   weaknesses are often distinct (e.g. a missing-authorization root cause,
-   CWE-862, that results in information disclosure, CWE-200). For each CWE
-   listed, give the ID, its official name, and one sentence tying it to a
-   concrete Step 1 fact (mechanism or impact). Order from root cause to
-   resulting impact.
-4. **CVSS 3.1 vector + base-metric rationale**: derive each metric from a
-   concrete Step 1 fact — preconditions drive AV/AC/PR/UI, the trust
-   boundary crossed drives Scope, and the impact drives C/I/A. Use the
-   reference table below; justify each metric in one sentence citing the
-   specific fact (e.g. "PR:N — the report's entry point sits before the
-   authentication filter"), never generic CVSS boilerplate. Include the
-   vector string and a direct NVD CVSS v3 calculator link with that vector
-   pre-filled:
-   `https://nvd.nist.gov/vuln-metrics/cvss/v3-calculator?vector=<vector-string>&version=3.1`
-   (NVD's calculator takes the vector without the leading `CVSS:3.1/`
-   prefix in the query param, e.g.
-   `?vector=AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N&version=3.1`).
-
-### CVSS 3.1 base-metric reference
-
-Base metrics only (no Temporal/Environmental), per the standard model:
-
-| Metric | Abbrev | Values | What it captures for a Spring Security fix |
-|---|---|---|---|
-| Attack Vector | AV | N(etwork)/A(djacent)/L(ocal)/P(hysical) | Almost always **N** for a web-framework filter/endpoint weakness — reachable over the network the app already serves on. **A/L/P** only if the advisory's precondition explicitly requires local/adjacent access. |
-| Attack Complexity | AC | L(ow)/H(igh) | **L** if the attacker just sends a crafted request through normal application flow; **H** if it needs a race condition, non-default config, or timing beyond attacker's control. |
-| Privileges Required | PR | N(one)/L(ow)/H(igh) | From the validation report's stated preconditions — **N** unauthenticated, **L** any authenticated role suffices, **H** requires an already-elevated/admin role. |
-| User Interaction | UI | N(one)/R(equired) | **N** unless the exploit needs a victim to click/submit something (e.g. CSRF-shaped issues). |
-| Scope | S | U(nchanged)/C(hanged) | **C** only if the vulnerable component can impact resources beyond its own security scope (e.g. a bypass granting access to a different authorization domain than the one attacked). **U** for most single-component bugs. |
-| Confidentiality | C | N/L(ow)/H(igh) | From the impact category — **H** full data exposure, **L** partial/limited disclosure, **N** none. |
-| Integrity | I | N/L/H | **H** if attacker can modify data/state they shouldn't (forge auth, escalate role); **L** limited tampering; **N** none. |
-| Availability | A | N/L/H | Usually **N** for auth/authorization-class bugs unless the mechanism itself is a DoS vector (e.g. unbounded resource consumption via a bypassed check). |
-
-Vector string format: `CVSS:3.1/AV:_/AC:_/PR:_/UI:_/S:_/C:_/I:_/A:_`.
-
----
-
-## Step 5 — Persist: fix, test, remediation report, CVE report draft — one commit
+## Step 4 — Persist: fix, test, remediation report — one commit
 
 Already sitting on `ghsa-<issue-no>` since Step 1 item 4 — no stash/pop
 mechanics needed (unlike `/ghsa-validate`, which starts from
@@ -288,9 +220,8 @@ mechanics needed (unlike `/ghsa-validate`, which starts from
 2. Confirm `git -C <source-dir> status --porcelain` shows exactly the
    expected paths — fixed source file(s) (modified), the test file
    containing the mitigation test method (modified if it's an existing
-   class per Step 2 item 4, new only in the fallback case), and the two new
-   report files (`reports/GHSA-REMEDIATION-<ghsa-id>.md`,
-   `reports/CVE-REPORT-<ghsa-id>.md`) — and nothing else. Anything else
+   class per Step 2 item 4, new only in the fallback case), and the new
+   report file (`reports/GHSA-REMEDIATION-<ghsa-id>.md`) — and nothing else. Anything else
    present is unexpected — stop.
 3. `git -C <source-dir> add <fixed-files> <mitigation-test-file> reports/`.
 4. Commit with a subject matching `/ghsa-validate`'s own commit message
@@ -307,8 +238,7 @@ mechanics needed (unlike `/ghsa-validate`, which starts from
    `git -C <source-dir> status --porcelain` is empty again.
 
 Never push `ghsa-<issue-no>` and never post anything to GitHub — both are
-visible-to-others, hard-to-reverse actions the user takes manually,
-including publishing the drafted CVE report.
+visible-to-others, hard-to-reverse actions the user takes manually.
 
 ---
 
@@ -316,11 +246,8 @@ including publishing the drafted CVE report.
 
 Print:
 
-1. Confirmation the fix, mitigation test, and both reports are committed,
+1. Confirmation the fix, mitigation test, and remediation report are committed,
    with the commit sha on `ghsa-<issue-no>`.
 2. The Step 3 verification results inline (three pass/fail lines) — proof,
    not just a pointer to the file.
-3. The full CVE report draft content, inline: proposed title, proposed
-   description, CVSS 3.1 vector string, per-metric rationale, and the NVD
-   calculator link — visible without opening `reports/CVE-REPORT-<ghsa-id>.md`.
-4. Confirmation `$ORIGINAL_REF` is checked out again with a clean tree.
+3. Confirmation `$ORIGINAL_REF` is checked out again with a clean tree.
