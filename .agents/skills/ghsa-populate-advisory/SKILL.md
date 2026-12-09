@@ -129,7 +129,7 @@ Ask via `AskUserQuestion`, each with the CVE-report value as the recommended
 default:
 
 1. **Title** — accept or edit.
-2. **CVE ID** — optional; free text in the form `CVE-YYYY-NNNNN`. Validate
+2. **CVE ID** — optional; free text in the form `CVE-YYYY-N...` (four-digit year, then 5 or more digits). Validate
    `^CVE-\d{4}-\d{5,}$`. If the user has none, **omit** `cve_id` from the
    body (never send `null`, which would clear an existing value).
 3. **CVSS vector string** — accept or edit; validate the
@@ -258,7 +258,7 @@ Write to the scratchpad directory (never the repo):
 ```json
 {
   "summary": "<title>",
-  "cve_id": "CVE-YYYY-NNNNN",
+  "cve_id": "CVE-YYYY-N...",
   "cvss_vector_string": "CVSS:3.1/...",
   "cwe_ids": ["CWE-862", "CWE-200"],
   "vulnerabilities": [
