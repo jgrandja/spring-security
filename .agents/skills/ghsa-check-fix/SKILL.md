@@ -1,15 +1,19 @@
 ---
-name: ghsa-verify-fix
+name: ghsa-check-fix
 description: >-
-  Produce a high-level, GitHub-issue-ready markdown summary proving that the
-  fix for a Spring Advisory issue mitigates the reported vulnerability. Finds
-  and confirms the fix commit on the target branches (embargoed/lts/*,
-  embargoed/frozen/*, embargoed/active/*), runs the PoC committed by
-  /ghsa-validate once per unique fix commit (on the latest-generation branch
-  carrying it), and reports the verified branches with provenance (AI model,
-  prompt, skill URLs). Runs /ghsa-validate first if the ghsa-<issue-no> branch
-  or its validation report doesn't exist yet. Use when asked to "verify the
-  fix", "summarize the fix verification", "write the proof-of-fix comment for
+  Check whether a fix for a Spring Advisory issue exists on the target
+  branches (embargoed/lts/*, embargoed/frozen/*, embargoed/active/*) and prove
+  it mitigates the reported vulnerability. Used at two points in the workflow:
+  (1) after /ghsa-validate, to detect whether the vulnerability is already
+  fixed, which means the GHSA should be marked a duplicate; and (2) at the
+  end, after the fix is merged, to confirm it landed on the correct branches.
+  Finds and confirms the fix commit, runs the PoC committed by /ghsa-validate
+  once per unique fix commit (on the latest-generation branch carrying it),
+  and produces a high-level, GitHub-issue-ready markdown summary of the verified
+  branches with provenance (AI model, prompt, skill URLs). Runs /ghsa-validate
+  first if the ghsa-<issue-no> branch or its validation report doesn't exist
+  yet. Use when asked to "check the fix", "is this already fixed", "is this a
+  duplicate", "verify the fix is merged", "write the proof-of-fix comment for
   this advisory", or given a security-advisory-issues URL.
 argument-hint: "<security-advisory-issue-url> [--source-dir <path>]"
 allowed-tools:
@@ -27,10 +31,10 @@ allowed-tools:
   - Bash(./gradlew:*)
 ---
 
-# ghsa-verify-fix
+# ghsa-check-fix
 
 **Invocation:**
-`/ghsa-verify-fix <security-advisory-issue-url> [--source-dir <path>]`
+`/ghsa-check-fix <security-advisory-issue-url> [--source-dir <path>]`
 
 ## Inputs
 
@@ -42,6 +46,32 @@ allowed-tools:
   this skill runs if needed.
 
 If `--source-dir` isn't a git checkout, or the URL is missing, stop and ask.
+
+## Modes: duplicate detection vs. post-merge verification
+
+The skill runs the same steps in both modes; the mode only changes how the
+outcome is reported. Decide it in Step 1.3 from the `ghsa-<issue-no>` branch:
+if it has **no** `ghsa-remediate:` commit
+(`git -C <source-dir> log --grep='^ghsa-remediate:' --format=%h -n 1 ghsa-<issue-no>`
+prints nothing),
+this is **duplicate detection** (run right after `/ghsa-validate`, before any
+remediation). If it has one, this is **post-merge verification** (run at the
+end, to confirm the merged fix landed on the correct branches). Tell the user
+which mode was chosen; if the user says otherwise, follow the user.
+
+- **Duplicate detection.** The question is whether the vulnerability is
+  *already fixed* on a target branch by a commit this advisory did not
+  produce. A confirmed `BLOCKED` fix means the GHSA is a duplicate: the
+  summary leads with `Result: already fixed — recommend marking <ghsa-id> as
+  a duplicate` and cites the fix commit, branches and containing tags. No
+  confirmed fix (Step 3.1e) is the normal outcome here: report
+  `No existing fix found on any target branch — proceed to /ghsa-remediate.`
+  and write and commit nothing. The skill only recommends; it never closes
+  or labels the issue (the user does that manually).
+- **Post-merge verification.** The fix is expected on the target branches.
+  Every affected branch line should end up `BLOCKED` or explicitly listed in
+  `Notes` with a reason; a missing fix on an affected line is flagged there
+  as a gap, not silently skipped.
 
 ## Prerequisites / safety preamble
 
@@ -77,7 +107,7 @@ State these before doing anything else:
    `<issue-url> --source-dir <source-dir>` and let it finish. Then confirm both
    exist, `$ORIGINAL_REF` is checked out again and `git status --porcelain` is
    empty; otherwise stop and surface the state. Remember whether this skill
-   ran it (Step 3.5).
+   ran it (Step 3.5). Then pick the mode (see "Modes" above).
 4. Read from the branch with `git -C <source-dir> show ghsa-<issue-no>:<path>`:
    the validation report and the PoC test file from its `## PoC` section.
    Also read the `ghsa-validate:` commit's trailers
@@ -95,9 +125,10 @@ State these before doing anything else:
 
 ## Step 3 — Gather facts
 
-1. **Locate and prove the fix on the target branches.** The fix MUST be in at
-   least one. It was applied by hand, so its sha is unknown: find it, have the
-   user confirm it, never assume it.
+1. **Locate and prove the fix on the target branches.** In post-merge
+   verification the fix MUST be in at least one; in duplicate detection it
+   may legitimately be in none (see 3.1e). The fix was applied by hand, so its
+   sha is unknown: find it, have the user confirm it, never assume it.
 
    a. **Target branches**: every branch matching `embargoed/lts/*`,
       `embargoed/frozen/*` or `embargoed/active/*`, local or on the
@@ -192,8 +223,12 @@ State these before doing anything else:
    e. **Record** each `BLOCKED` representative with its sha and the other
       branches in its group; list all other target branches in `Notes` with
       the reason (fix absent, `INCONCLUSIVE`). **If no group is `BLOCKED`,
-      stop** and write and commit nothing:
+      stop** and write and commit nothing. In post-merge verification:
       `ERROR: fix for <ghsa-id> is not verified in any target branch — it cannot be reported as mitigated.`
+      In duplicate detection this is the expected "not a duplicate" outcome:
+      `No existing fix found on any target branch — proceed to /ghsa-remediate.`
+      (still list any `INCONCLUSIVE` branches, since they leave duplicate
+      status undecided).
 
    f. **Fix line**, per `BLOCKED` commit: its subject, minimal sink diff
       (`git show <sha> -- <main-source-paths>`), and containing release tags
@@ -231,10 +266,10 @@ State these before doing anything else:
      has no ID, ask for it.
    - *Prompts*: `/ghsa-validate <issue-url>` — the Step 1.3 invocation if this
      skill ran it, else reconstructed from the report's `Issue` and `Source`
-     lines (when unsure, ask) — and `/ghsa-verify-fix <issue-url>`. Omit
+     lines (when unsure, ask) — and `/ghsa-check-fix <issue-url>`. Omit
      `--source-dir` when `<source-dir>` is the launch directory; otherwise
      write `--source-dir <local-checkout>` (no local paths in the summary).
-   - *Skill URLs* for `ghsa-validate` and `ghsa-verify-fix`:
+   - *Skill URLs* for `ghsa-validate` and `ghsa-check-fix`:
      `https://github.com/<owner>/<repo>/blob/<skills-branch>/.agents/skills/<skill>/SKILL.md`.
      `<skills-branch>` is the one remote-tracking ref (from
      `git for-each-ref refs/remotes`) whose
@@ -256,6 +291,9 @@ or local-only branches. Drop optional items the evidence doesn't support:
 ## Fix verification: <ghsa-id>
 
 **Result: the fix mitigates the vulnerability on <the PoC-run branches>.**
+<Duplicate detection instead leads with: "**Result: already fixed — recommend
+marking <ghsa-id> as a duplicate.** The vulnerability is mitigated on <the
+PoC-run branches> by a commit that predates this advisory's remediation.">
 <one sentence: verdict (`NOT_A_CVE / already-fixed` or `VALID_CVE`) and what
 it means for affected vs. fixed code. Per `BLOCKED` commit add: "The PoC was
 run once for `<sha>` on `<representative>`; `<other branches in the group>`
@@ -317,7 +355,7 @@ Notes)." Never imply a PoC result on a branch that wasn't run.>
   ```
   <exact invocations>
   ```
-- **Skills used:** `ghsa-validate`: <url>; `ghsa-verify-fix`: <url>
+- **Skills used:** `ghsa-validate`: <url>; `ghsa-check-fix`: <url>
   (the `<branch>` branch of the `<owner>/<repo>` fork, based on `spring-projects/<repo>` `<base-branch>`)
 - The validation skill is barred from reading the issue's labels, state, or
   maintainer comments before reaching a verdict, and every conclusion is
@@ -327,12 +365,12 @@ Notes)." Never imply a PoC result on a branch that wasn't run.>
 ## Step 5 — Persist the summary in one commit
 
 1. `git -C <source-dir> checkout ghsa-<issue-no>`.
-2. Write `reports/GHSA-VERIFY-FIX-<ghsa-id>.md` with exactly the Step 4
+2. Write `reports/GHSA-CHECK-FIX-<ghsa-id>.md` with exactly the Step 4
    content, overwriting if it exists (re-generation is expected).
 3. `git -C <source-dir> status --porcelain` must show only that path;
    otherwise stop.
-4. `git -C <source-dir> add reports/GHSA-VERIFY-FIX-<ghsa-id>.md` then
-   `git -C <source-dir> commit -m "ghsa-verify-fix: <ghsa-id>"` — append
+4. `git -C <source-dir> add reports/GHSA-CHECK-FIX-<ghsa-id>.md` then
+   `git -C <source-dir> commit -m "ghsa-check-fix: <ghsa-id>"` — append
    ` [re-generated]` if the file already existed on the branch.
    Add a trailer carrying the exact model ID of the model running this skill
    (taken from this session's environment, never guessed), as a second `-m`:
@@ -347,7 +385,7 @@ Notes)." Never imply a PoC result on a branch that wasn't run.>
 Print:
 
 1. The full summary markdown inline, ready to paste into the issue.
-2. The path `reports/GHSA-VERIFY-FIX-<ghsa-id>.md` and the commit sha on
+2. The path `reports/GHSA-CHECK-FIX-<ghsa-id>.md` and the commit sha on
    `ghsa-<issue-no>`.
 3. Confirmation that `$ORIGINAL_REF` is checked out with a clean tree and
    every temporary worktree was removed.

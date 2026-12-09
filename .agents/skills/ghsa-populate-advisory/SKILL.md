@@ -247,7 +247,7 @@ candidate entries, check each one against the branch's current source:
    branch (list it with its evidence in Step 6); UNDETERMINED → ask the user
    whether to include it. Never include or exclude a branch silently, and
    never claim a check you did not run. A PoC run on a branch is out of
-   scope here (see `/ghsa-verify-fix`).
+   scope here (see `/ghsa-check-fix`).
 
 ---
 
