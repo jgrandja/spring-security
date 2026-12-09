@@ -4,14 +4,15 @@ description: >-
   Update a defined subset of a GitHub Security Advisory (title, CVE ID,
   affected products - ecosystem, package, affected/patched versions - CVSS
   vector string, and CWEs) from the CVE report /ghsa-validate generated.
-  Also requires the /ghsa-remediate remediation report.
+  Also requires the /ghsa-remediate remediation report. Git remotes and
+  target branches come from ghsa-config.yml.
   Resolves affected/patched versions per supported branch from api.spring.io,
   shows the exact request body, and submits only after the user confirms. Use
   when asked to "populate/update the advisory", "fill in the GHSA", or given a
   security-advisory-issues URL whose ghsa-<issue-no> branch already has a
   CVE report from /ghsa-validate and a remediation report from
   /ghsa-remediate.
-argument-hint: "<security-advisory-issue-url> [--source-dir <path>]"
+argument-hint: "<security-advisory-issue-url> [--source-dir <path>] [--config <path>]"
 allowed-tools:
   - Read
   - Write
@@ -30,11 +31,12 @@ allowed-tools:
 # ghsa-populate-advisory
 
 **Invocation:**
-`/ghsa-populate-advisory <security-advisory-issue-url> [--source-dir <path>]`
+`/ghsa-populate-advisory <security-advisory-issue-url> [--source-dir <path>] [--config <path>]`
 
-Throughout this skill, `<project-name>` is the Spring project slug used by
-api.spring.io (e.g. the segment in `https://api.spring.io/projects/<slug>`).
-It is resolved in Step 1 — never assume or hardcode it.
+Throughout this skill, `{project}` is the Spring project slug used by
+api.spring.io (e.g. the segment in `https://api.spring.io/projects/<slug>`). It is the
+same `{project}` placeholder used in `ghsa-config.yml`. It is resolved in
+Step 1 — never assume or hardcode it.
 
 ---
 
@@ -48,6 +50,14 @@ Parse `$ARGUMENTS` (same as `/ghsa-remediate`):
 - `--source-dir <path>` (optional): local checkout of the source repo.
   Defaults to the current working directory. Must have the `ghsa-<issue-no>`
   branch.
+- `--config <path>` (optional): the shared `ghsa-config.yml` (default:
+  `../ghsa-config.yml`, relative to this skill's directory). It defines the git
+  remotes and target-branch patterns used in the applicability check;
+  `{org}`, `{project}`, `{gen}` are substituted as documented there. Remote
+  names are resolved by matching configured URLs against `git remote -v`. If
+  the file doesn't exist, stop and ask the user for its location; never guess
+  remotes or branches. If it lacks `remotes` or `targets`, stop and report
+  the missing key.
 
 If `--source-dir` isn't a git checkout, or the issue URL is missing, stop and
 ask rather than guessing.
@@ -97,9 +107,9 @@ State these before doing anything else:
 3. `gh api repos/spring-projects/security-advisories/security-advisories/<ghsa-id>`
    — keep the current values of the five target fields for the Step 6
    before/after comparison.
-4. **Resolve `<project-name>`**: candidates, in order — the project named in
+4. **Resolve `{project}`**: candidates, in order — the project named in
    the issue (title, body, labels), then the `--source-dir` origin repo name.
-   Verify with `curl https://api.spring.io/projects/<project-name>` (must
+   Verify with `curl https://api.spring.io/projects/{project}` (must
    return the project, not 404). If no candidate verifies, ask the user.
 
 ---
@@ -165,7 +175,7 @@ it as the value in use and show it at the Step 6 gate. Never add filler options.
 
 Data (fetched with `curl https://api.spring.io/...`) — a single call:
 
-- Generations: `https://api.spring.io/projects/<project-name>/generations`
+- Generations: `https://api.spring.io/projects/{project}/generations`
 
 Field names as exposed by the API:
 
@@ -219,30 +229,32 @@ candidate entries, check each one against the branch's current source:
    `git diff <sha>^ <sha> -- <changed production files>`. These identify the
    vulnerable code.
 2. **Remote branches for the generation** (never tags or local branches,
-   which may be stale). For `X.Y.x`, the candidates are `X.Y.x` and
-   `embargoed/{lts,frozen,active}/X.Y.x` on the `oss` and `commercial`
-   remotes (`git -C <source-dir> remote -v`;
-   `git ls-remote --heads <remote> 'X.Y.x' 'embargoed/*/X.Y.x'`). Check
+   which may be stale). For `X.Y.x`, the candidates are the `targets`
+   patterns of `ghsa-config.yml` with `{gen}` = `X.Y.x`, on each configured
+   remote. Resolve each remote's name by matching its configured URL against
+   `git -C <source-dir> remote -v` (if none matches, stop and print
+   `git remote add <name> <url>`), then
+   `git ls-remote --heads <remote-name> '<pattern>' ...`. Check
    **every** candidate that exists and require them to agree (any
-   disagreement → UNDETERMINED). Enterprise-only generations often have only
-   `commercial/embargoed/lts/X.Y.x`; also check `oss/X.Y.x` when present.
+   disagreement → UNDETERMINED). Enterprise-only generations often exist only
+   on the commercial remote; also check the OSS branch when present.
 
    For each candidate, refresh with an explicit refspec (a bare
-   `git fetch <remote> <branch>` may only write `FETCH_HEAD`):
-   `git -C <source-dir> fetch <remote> refs/heads/<branch>:refs/remotes/<remote>/<branch>`,
-   then confirm freshness — `git rev-parse refs/remotes/<remote>/<branch>`
-   must equal `git ls-remote <remote> refs/heads/<branch>` — else treat as
+   `git fetch <remote-name> <branch>` may only write `FETCH_HEAD`):
+   `git -C <source-dir> fetch <remote-name> refs/heads/<branch>:refs/remotes/<remote-name>/<branch>`,
+   then confirm freshness — `git rev-parse refs/remotes/<remote-name>/<branch>`
+   must equal `git ls-remote <remote-name> refs/heads/<branch>` — else treat as
    stale (UNDETERMINED). If no candidate exists or a fetch fails, the
    generation is UNDETERMINED. Print each ref and its sha as evidence, and
    avoid shell loops that reuse positional parameters (`read`/`set --`)
    across fetch and show.
-3. **Check** `git show refs/remotes/<remote>/<branch>:<path>` for each changed
+3. **Check** `git show refs/remotes/<remote-name>/<branch>:<path>` for each changed
    file: the file is missing, or the removed lines are absent → **NOT_VULNERABLE**; removed
    lines present → **VULNERABLE**. Matching is by meaningful code lines
    (ignore whitespace/comments); partial matches → UNDETERMINED. If the
-   branch already contains the fix's added lines (e.g. an `embargoed/*`
-   branch the fix landed on), absence of the removed lines proves nothing →
-   UNDETERMINED, never NOT_VULNERABLE.
+   branch already contains the fix's added lines (e.g. a configured
+   target branch the fix landed on), absence of the removed lines proves
+   nothing → UNDETERMINED, never NOT_VULNERABLE.
 4. Result handling: VULNERABLE → keep; NOT_VULNERABLE → **exclude** the
    branch (list it with its evidence in Step 6); UNDETERMINED → ask the user
    whether to include it. Never include or exclude a branch silently, and

@@ -314,7 +314,7 @@ record, not the authoritative advisory (the user publishes the real one
 elsewhere).
 
 1. **Proposed title**: component + weakness class, terse, matching the style
-   of published Spring advisories, e.g. "<project-name>'s `X`
+   of published Spring advisories, e.g. "<project>'s `X`
    Allows Attackers To Bypass `Y` Via `Z`".
 2. **Proposed description**: 2-4 sentences, high level. States the affected
    component, the weakness class (CWE, from Step 1 item 2), and the impact

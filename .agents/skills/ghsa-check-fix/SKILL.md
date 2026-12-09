@@ -2,8 +2,8 @@
 name: ghsa-check-fix
 description: >-
   Check whether a fix for a Spring Advisory issue exists on the target
-  branches (embargoed/lts/*, embargoed/frozen/*, embargoed/active/*) and prove
-  it mitigates the reported vulnerability. Used at two points in the workflow:
+  branches (configured in ghsa-config.yml) and prove it mitigates the
+  reported vulnerability. Used at two points in the workflow:
   (1) after /ghsa-validate, to detect whether the vulnerability is already
   fixed, which means the GHSA should be marked a duplicate; and (2) at the
   end, after the fix is merged, to confirm it landed on the correct branches.
@@ -15,16 +15,18 @@ description: >-
   yet. Use when asked to "check the fix", "is this already fixed", "is this a
   duplicate", "verify the fix is merged", "write the proof-of-fix comment for
   this advisory", or given a security-advisory-issues URL.
-argument-hint: "<security-advisory-issue-url> [--source-dir <path>]"
+argument-hint: "<security-advisory-issue-url> [--source-dir <path>] [--config <path>]"
 allowed-tools:
   - Read
   - Write
   - Glob
   - Grep
   - Skill
+  - AskUserQuestion
   - Bash(gh issue view:*)
   - Bash(gh api:*)
   - Bash(git:*)
+  - Bash(curl https://api.spring.io/*)
   - Bash(mvn:*)
   - Bash(./mvnw:*)
   - Bash(gradle:*)
@@ -34,7 +36,7 @@ allowed-tools:
 # ghsa-check-fix
 
 **Invocation:**
-`/ghsa-check-fix <security-advisory-issue-url> [--source-dir <path>]`
+`/ghsa-check-fix <security-advisory-issue-url> [--source-dir <path>] [--config <path>]`
 
 ## Inputs
 
@@ -44,8 +46,24 @@ allowed-tools:
 - `--source-dir <path>` (optional, default: current directory): local
   checkout. Its `ghsa-<issue-no>` branch comes from `/ghsa-validate`, which
   this skill runs if needed.
+- `--config <path>` (optional, default: `ghsa-config.yml` in the
+  parent directory of this skill's directory, i.e. `../ghsa-config.yml`): see "Configuration".
 
 If `--source-dir` isn't a git checkout, or the URL is missing, stop and ask.
+
+## Configuration
+
+Git remotes and target branches come from `ghsa-config.yml` (shared by `ghsa-check-fix` and
+`ghsa-populate-advisory`; read it first). This skill uses only its `commercial`
+remote and targets. `{org}`, `{project}` and `{gen}` are substituted as
+documented in that file. `{project}` is resolved in Step 1.1 (the project
+named in the issue, else the `--source-dir` origin repo name, verified with
+`curl https://api.spring.io/projects/<project>`; ask if none verifies, as in
+`/ghsa-populate-advisory` Step 1). Remote names are resolved by matching each
+configured URL against `git remote -v`, never assumed. If the file doesn't
+exist, stop and ask the user for its location; never guess remotes or
+branches. If it lacks `remotes.commercial` or `targets.commercial`, stop
+and report the missing key.
 
 ## Modes: duplicate detection vs. post-merge verification
 
@@ -97,7 +115,8 @@ State these before doing anything else:
 ## Step 1 — Load evidence (no checkout yet)
 
 1. `gh issue view <n> --repo spring-projects/security-advisory-issues --json title,body,url,number`;
-   extract `<ghsa-id>` from the body, as in `/ghsa-validate` Step 1.
+   extract `<ghsa-id>` from the body, as in `/ghsa-validate` Step 1. Also
+   resolve `{project}` here (see "Configuration") for use in Step 3.1a.
 2. Record `$ORIGINAL_REF` (`git -C <source-dir> rev-parse --abbrev-ref HEAD`,
    or `rev-parse HEAD` if detached). Step 5 returns here.
 3. **Ensure the validation exists:** `refs/heads/ghsa-<issue-no>` exists
@@ -130,26 +149,27 @@ State these before doing anything else:
    may legitimately be in none (see 3.1e). The fix was applied by hand, so its
    sha is unknown: find it, have the user confirm it, never assume it.
 
-   a. **Target branches**: every branch matching `embargoed/lts/*`,
-      `embargoed/frozen/*` or `embargoed/active/*`, local or on the
-      `commercial` remote
-      (`git@github.com:spring-projects/spring-security-commercial.git`):
+   a. **Target branches**: every branch matching a `targets.commercial`
+      pattern of `ghsa-config.yml` (see "Configuration"), with `{gen}` read as
+      the glob `[0-9]*.x` (never a bare `*`), local or on the `commercial`
+      remote. Only the `commercial` entry is searched; ignore the `oss`
+      remote and its `targets`. Resolve the remote's name from its configured
+      URL (`git -C <source-dir> remote -v`; stop with the
+      `git remote add <name> <url>` command if none matches), then build one
+      `refs/heads/<pattern>` and one `refs/remotes/<remote-name>/<pattern>`
+      argument per pattern:
       ```
       git -C <source-dir> for-each-ref --format='%(refname:short)' \
-        'refs/heads/embargoed/lts/*' \
-        'refs/heads/embargoed/frozen/*' \
-        'refs/heads/embargoed/active/*' \
-        'refs/remotes/commercial/embargoed/lts/*' \
-        'refs/remotes/commercial/embargoed/frozen/*' \
-        'refs/remotes/commercial/embargoed/active/*'
+        'refs/heads/<pattern>' ... \
+        'refs/remotes/<remote-name>/<pattern>' ...
       ```
-      If none exist, stop and suggest `git fetch commercial`. If a branch
-      exists both locally and on `commercial`, use the remote-tracking ref.
+      If none exist, stop and suggest `git fetch <remote-name>`. If a branch
+      exists both locally and on the remote, use the remote-tracking ref.
       Skip branches whose line isn't in the advisory's affected ranges. A
-      version outside the listed ranges (e.g. a newer `main`) is "unclear":
-      include it in the 3.1c question, default to testing it, and note in
-      `Notes` that the ranges don't cover it. List every skipped branch in
-      `Notes`.
+      version outside the listed ranges (e.g. a newer generation) is
+      "unclear": include it in the 3.1c question, default to testing it, and
+      note in `Notes` that the ranges don't cover it. List every skipped
+      branch in `Notes`.
 
    b. **Find candidates per branch:**
       `git -C <source-dir> log <branch> -n 20 --format='%h %s' -- <sink-paths>`
@@ -170,19 +190,18 @@ State these before doing anything else:
       *Grouping:* group the confirmed branches by confirmed sha. In each group
       the *representative* is the latest generation: the highest `version` in
       `gradle.properties` (numeric compare, e.g. `7.2.0` > `7.1.3` > `7.0.9`);
-      on a tie prefer `active` > `frozen` > `lts`; if still tied or unreadable,
-      ask. Show the user the groups and representatives before the first run.
-      Only representatives are run; the rest of a group is "not run (same
-      commit)". If a representative ends `INCONCLUSIVE`, its whole group does;
-      don't fall back to another branch unless the user asks. Below, "branch"
-      means a representative.
+      if tied or unreadable, ask. Show the user the groups and
+      representatives before the first run. Only representatives are run; the
+      rest of a group is "not run (same commit)". If a representative ends
+      `INCONCLUSIVE`, its whole group does; don't fall back to another branch
+      unless the user asks. Below, "branch" means a representative.
 
       *Execution:* a cold build takes ~1.5–3 minutes per branch (the
       validation skill's 180s limit doesn't apply). Run branches one at a time
       (they share the Gradle daemon and caches) as one background Bash command
       with a generous `timeout`; wait for its notification, don't poll. If you
       script the loop, keep the script in `<scratch>`, pass each branch name
-      once (the script owns the `refs/remotes/<remote>/` prefix), write full
+      once (the script owns the `refs/remotes/<remote-name>/` prefix), write full
       logs to files in `<scratch>`, and summarize with narrow patterns
       (`FAILED`, `BUILD`, `tests completed`, `What went wrong`, the sink stack
       line). Add `--no-build-cache` so a cached task can't hide whether the
