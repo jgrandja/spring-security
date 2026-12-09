@@ -143,10 +143,11 @@ State these before doing anything else:
    style, assertion library, `given`/`when`/`then` structure, etc.) so it
    reads as a normal addition to the suite, not a bolt-on. Only fall back to
    a new test class if no existing test class covers the fixed production
-   class. Name the method so it's identifiable as covering this advisory,
-   e.g. `<behaviorDescription>WhenGhsaIdThen<expectedOutcome>` or a comment
-   referencing `<ghsa-id>` directly above it if the class's convention
-   doesn't encode scenarios in method names. The test asserts the *fixed*
+   class. Name the method exactly as the existing tests in that class are
+   named (same style, tense, and structure) describing the behavior being
+   verified. **Never include the GHSA ID, advisory number, or CVE ID in the
+   test class name, method name, or a comment** — the test must be
+   indistinguishable in style from its neighbors. The test asserts the *fixed*
    behavior directly (attack blocked / input rejected / access denied)
    rather than merely re-running the old PoC and checking it now fails.
 5. Bump the copyright header's end year on every file touched, per this
