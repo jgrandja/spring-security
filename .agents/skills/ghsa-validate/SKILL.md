@@ -314,7 +314,7 @@ record, not the authoritative advisory (the user publishes the real one
 elsewhere).
 
 1. **Proposed title**: component + weakness class, terse, matching the style
-   of published Spring Security advisories, e.g. "Spring Security's `X`
+   of published Spring advisories, e.g. "<project-name>'s `X`
    Allows Attackers To Bypass `Y` Via `Z`".
 2. **Proposed description**: 2-4 sentences, high level. States the affected
    component, the weakness class (CWE, from Step 1 item 2), and the impact
@@ -349,7 +349,7 @@ elsewhere).
 
 Base metrics only (no Temporal/Environmental), per the standard model:
 
-| Metric | Abbrev | Values | What it captures for a Spring Security fix |
+| Metric | Abbrev | Values | What it captures for a security fix |
 |---|---|---|---|
 | Attack Vector | AV | N(etwork)/A(djacent)/L(ocal)/P(hysical) | Almost always **N** for a web-framework filter/endpoint weakness — reachable over the network the app already serves on. **A/L/P** only if the advisory's precondition explicitly requires local/adjacent access. |
 | Attack Complexity | AC | L(ow)/H(igh) | **L** if the attacker just sends a crafted request through normal application flow; **H** if it needs a race condition, non-default config, or timing beyond attacker's control. |

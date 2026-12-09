@@ -131,9 +131,9 @@ State these before doing anything else:
    advisory actually reported. This is a bug fix, not an opportunity to
    redesign the surrounding code.
 2. Check whether an equivalent reactive or servlet counterpart of the fixed
-   component exists (per the root `AGENTS.md` servlet/reactive-duality
-   note) and fix both if a parallel implementation shares the same
-   weakness.
+   component exists (if the project's `AGENTS.md` documents a
+   servlet/reactive or similar parallel-implementation pattern) and fix
+   both if a parallel implementation shares the same weakness.
 3. Apply the fix directly in `--source-dir`, still on `ghsa-<issue-no>`.
 4. Write a **mitigation test**, distinct from the validation PoC. Unlike the
    PoC (which the validation skill deliberately isolates into its own

@@ -283,7 +283,7 @@ State these before doing anything else:
 
 ## Step 4 — Write the summary
 
-Audience: Spring Security maintainers and the security team, on a private
+Audience: Spring maintainers and the security team, on a private
 advisory issue. High-level, factual, paste-ready — no local filesystem paths
 or local-only branches. Drop optional items the evidence doesn't support:
 
