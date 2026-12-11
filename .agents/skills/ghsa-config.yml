@@ -1,0 +1,41 @@
+# Shared configuration for the ghsa-check-fix and ghsa-populate-advisory skills
+# (the only ghsa-* skills that read it; pass a different file with --config).
+#
+# Placeholders:
+#   {org}     the `org` value below (a GitHub organization)
+#   {project} the Spring project name, e.g. spring-security (taken from the
+#             advisory issue, else the repository name of --source-dir)
+#   {gen}     a generation branch name, e.g. 6.5.x.
+#             - ghsa-populate-advisory substitutes one concrete generation
+#               at a time.
+#             - ghsa-check-fix enumerates every generation: it treats {gen}
+#               as the glob `[0-9]*.x`, never a bare `*`. A bare `*` would
+#               also match feature branches, `ghsa-<n>`, `HEAD`, and, since
+#               `*` in git's ref patterns also matches `/`, branches of
+#               other tiers.
+
+org: spring-projects
+
+# Remote URLs. Skills never assume remote *names*: each URL is matched against
+# `git remote -v` in --source-dir and the matching name is used. If a remote is
+# missing, the skill stops and prints `git remote add <name> <url>`.
+remotes:
+  oss:
+    url: "git@github.com:{org}/{project}.git"
+  commercial:
+    url: "git@github.com:{org}/{project}-commercial.git"
+
+# Branch name patterns the skills inspect, per remote entry above (keys match
+# `remotes`): ghsa-check-fix searches the commercial patterns for fix commits;
+# ghsa-populate-advisory checks every pattern of a generation for the
+# vulnerable code.
+targets:
+  oss:
+    - "{gen}"
+    - "main"
+  commercial:
+    - "embargoed/lts/{gen}"
+    - "embargoed/frozen/{gen}"
+    - "embargoed/frozen/main"
+    - "embargoed/active/{gen}"
+    - "embargoed/active/main"
