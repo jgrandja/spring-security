@@ -46,7 +46,12 @@
       "Bash(git worktree:*)",
       "Bash(./gradlew:*)",
       "Bash(curl https://api.spring.io/*)",
-      "Bash(date:*)"
+      "Bash(date:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh issue view:*)",
+      "Bash(python3 .agents/skills/pr-review-batch/select_batch.py:*)"
     ]
   },
   "enabledPlugins": {
